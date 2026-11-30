@@ -1,4 +1,4 @@
-#  Movie Rating Analysis System — ml-32m
+# Movie Rating Analysis System — ml-32m
 
 A scalable Big Data analytics platform built with **Apache Spark (PySpark)** to analyse
 32 million movie ratings from the [MovieLens 32M](https://grouplens.org/datasets/movielens/latest/)
@@ -6,7 +6,11 @@ dataset, with an interactive **Streamlit dashboard** for the live demo.
 
 ---
 
-##  Dataset Notes (ml-32m vs ml-1m)
+## Why I built this
+
+Built for my Big Data Analytics course.
+
+## Dataset Notes (ml-32m vs ml-1m)
 
 | Feature              | ml-1M           | ml-32M (yours)          |
 |----------------------|-----------------|-------------------------|
@@ -21,7 +25,7 @@ This codebase is written **exclusively for ml-32m**. Do not use it with the 1M d
 
 ---
 
-## 🚀 Quick Start (Google Colab)
+## Quick Start (Google Colab)
 
 ### Step 1 — Prepare your ZIP
 Zip your `ml-32m` folder locally:
@@ -56,7 +60,7 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 
 ---
 
-## 📊 Analytics Implemented
+## Analytics Implemented
 
 ### Core
 - **Average rating per movie** — with median, stddev, min/max; 100-rating threshold
@@ -76,7 +80,7 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 
 ---
 
-##  Tech Stack
+## Tech Stack
 
 | Component | Tool |
 |-----------|------|
@@ -90,7 +94,7 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 
 ---
 
-##  Spark Optimisations (32M-specific)
+## Spark Optimisations (32M-specific)
 
 | Optimisation | Setting | Why |
 |---|---|---|
@@ -107,7 +111,7 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 
 ---
 
-##  Output Structure
+## Output Structure
 
 ```
 /content/movielens/
@@ -133,7 +137,7 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 
 ---
 
-##  My Additions 
+## My Additions
 
 | Feature | Rationale |
 |---------|-----------|
@@ -146,7 +150,7 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 
 ---
 
-## 📈 Scaling Further
+## Scaling Further
 
 The Parquet files written in Cell 8 can be queried independently without re-running the full pipeline. To reload them in a fresh session:
 
