@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
-NOTEBOOK_SCRIPT = ROOT / "movie_rating_analysis (1).py"
+NOTEBOOK_SCRIPT = ROOT / "movie_rating_analysis.py"
 DATA_DIR = ROOT / "ml-32m"
 EXPECTED_HEADERS = {
     "ratings.csv": ["userId", "movieId", "rating", "timestamp"],

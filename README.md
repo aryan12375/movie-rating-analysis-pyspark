@@ -35,7 +35,7 @@ Zip your `ml-32m` folder locally:
 The official archive is roughly 240 MB compressed and about 1 GB extracted.
 
 ### Step 2 — Open in Colab
-Open `MovieRating_PySpark.ipynb` in Colab, or upload `movie_rating_analysis (1).py` / paste it into a new Colab notebook.
+Open `MovieRating_PySpark.ipynb` in Colab, or upload `movie_rating_analysis.py` / paste it into a new Colab notebook.
 Split the file at each `# CELL N` comment into separate notebook cells.
 
 The file is intentionally a cell-by-cell Colab workflow; do not run the entire file as a normal local Python program.
