@@ -34,17 +34,19 @@ NOTEBOOK CELL BREAKDOWN:
 # ─────────────────────────────────────────────────────────────────
 import os
 import subprocess
+import sys
 
 def install_dependencies():
-    """Install all required packages silently."""
+    """Install all required packages into the active notebook interpreter."""
     packages = ["pyspark==3.5.1", "streamlit", "plotly", "pyngrok"]
-    for pkg in packages:
-        result = subprocess.run(
-            ["pip", "install", pkg, "--quiet"],
-            capture_output=True,
-        )
-        if result.returncode != 0:
-            print(f"⚠️  Warning: could not install {pkg}")
+    subprocess.check_call([
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--quiet",
+        *packages,
+    ])
     print("✅ All dependencies installed.")
 
 install_dependencies()
@@ -58,12 +60,12 @@ You already have the ml-32m folder downloaded locally.
 This cell provides two options to bring it into Colab.
 
 ─────────────────────────────────────────────────────────────────
-OPTION A — Upload the ZIP directly (default, ~820 MB)
+OPTION A — Upload the ZIP directly (default, ~240 MB compressed)
 ─────────────────────────────────────────────────────────────────
   1. Zip your ml-32m folder:
        Windows: right-click → Send to → Compressed (zipped) folder
        macOS  : right-click → Compress "ml-32m"
-       This produces ml-32m.zip (~820 MB).
+       This produces ml-32m.zip (~240 MB; roughly 1 GB extracted).
 
   2. Run this cell. A file picker appears. Select ml-32m.zip.
      Upload typically takes 2–10 min depending on your connection.
@@ -75,6 +77,7 @@ OPTION B — Mount Google Drive (faster if you have Drive space)
   2. Comment out the OPTION A block below and uncomment OPTION B.
 ─────────────────────────────────────────────────────────────────
 """
+import hashlib
 import zipfile
 import shutil
 from pathlib import Path
@@ -86,6 +89,16 @@ PARQUET_DIR = DATA_DIR / "parquet"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 RAW_DIR.mkdir(parents=True, exist_ok=True)
 PARQUET_DIR.mkdir(parents=True, exist_ok=True)
+
+def safe_extract_zip(zip_path, destination):
+    """Extract a ZIP only when every member remains inside destination."""
+    destination = Path(destination).resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for member in zf.infolist():
+            member_path = (destination / member.filename).resolve()
+            if member_path != destination and destination not in member_path.parents:
+                raise ValueError(f"Unsafe ZIP member path: {member.filename}")
+        zf.extractall(destination)
 
 # ── OPTION A: Upload ZIP from your computer ──────────────────────
 from google.colab import files as colab_files
@@ -105,8 +118,7 @@ def upload_and_extract():
         print(f"✅ Uploaded: {filename}  ({len(data) / 1e6:.1f} MB)")
 
         print("📂 Extracting…")
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(DATA_DIR)
+        safe_extract_zip(zip_path, DATA_DIR)
 
         # The zip extracts to ml-32m/; flatten CSVs into raw/
         extracted = DATA_DIR / "ml-32m"
@@ -125,8 +137,7 @@ upload_and_extract()
 # from google.colab import drive
 # drive.mount("/content/drive")
 # ZIP_ON_DRIVE = "/content/drive/MyDrive/ml-32m.zip"   # ← update path
-# with zipfile.ZipFile(ZIP_ON_DRIVE, "r") as zf:
-#     zf.extractall(DATA_DIR)
+# safe_extract_zip(ZIP_ON_DRIVE, DATA_DIR)
 # extracted = DATA_DIR / "ml-32m"
 # if extracted.exists():
 #     for f in extracted.iterdir():
@@ -135,13 +146,42 @@ upload_and_extract()
 # print("✅ Dataset extracted from Drive.")
 
 # ── Verify required files are present ────────────────────────────
-REQUIRED = ["movies.csv", "ratings.csv", "tags.csv"]
+REQUIRED = ["movies.csv", "ratings.csv", "tags.csv", "links.csv"]
 missing  = [f for f in REQUIRED if not (RAW_DIR / f).exists()]
 if missing:
     raise FileNotFoundError(
         f"Missing files in {RAW_DIR}: {missing}\n"
         "Please re-run this cell and upload ml-32m.zip."
     )
+
+def md5_file(path: Path) -> str:
+    digest = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def verify_dataset_checksums() -> None:
+    """Validate official MovieLens checksums when checksums.txt is present."""
+    checksum_path = RAW_DIR / "checksums.txt"
+    if not checksum_path.exists():
+        print("⚠️  checksums.txt is absent; required files exist but were not hash-verified.")
+        return
+
+    for line in checksum_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        expected, filename = line.split(maxsplit=1)
+        file_path = RAW_DIR / filename
+        if not file_path.exists():
+            raise FileNotFoundError(f"Checksum entry is missing: {filename}")
+        actual = md5_file(file_path)
+        if actual.lower() != expected.lower():
+            raise ValueError(f"Checksum mismatch for {filename}")
+
+    print("✅ Dataset checksums verified.")
+
+verify_dataset_checksums()
 
 print("\n📁 Dataset contents:")
 for f in sorted(RAW_DIR.iterdir()):
@@ -161,7 +201,14 @@ Key differences vs a 1M config:
     toward popular movies)
   - Kryo serialisation is faster than Java default for large shuffles
 """
-os.environ["JAVA_HOME"] = "/usr/lib/jvm/java-11-openjdk-amd64"
+if not os.environ.get("JAVA_HOME"):
+    for java_home in (
+        "/usr/lib/jvm/java-17-openjdk-amd64",
+        "/usr/lib/jvm/java-11-openjdk-amd64",
+    ):
+        if Path(java_home).exists():
+            os.environ["JAVA_HOME"] = java_home
+            break
 
 from pyspark.sql import SparkSession
 from pyspark import SparkConf
@@ -467,7 +514,13 @@ yearly_trends.show(30)
 # This is the same formula IMDb uses for its Top 250.
 # A film with 1 rating of 5.0 will be ranked far below a film with
 # 10,000 ratings averaging 4.4 — which is the correct behaviour.
-C         = df_ratings.agg(F.avg("rating")).collect()[0][0]
+summary_stats = df_ratings.agg(
+    F.count("*").alias("total_ratings"),
+    F.countDistinct("user_id").alias("unique_users"),
+    F.countDistinct("movie_id").alias("unique_movies"),
+    F.avg("rating").alias("global_mean"),
+)
+C         = summary_stats.first()["global_mean"]
 MIN_VOTES = 500
 
 movie_bayesian = (
@@ -637,11 +690,14 @@ print("💾 Writing Parquet files (Snappy compression)…\n")
 # ratings partitioned by year → time-range queries skip irrelevant partitions
 write_parquet(df_ratings,        "ratings",        partition_cols=["year"])
 write_parquet(df_movies,         "movies")
-# tags partitioned by movie_id → per-movie tag lookups avoid full scans
-write_parquet(df_tags,           "tags",           partition_cols=["movie_id"])
+# Keep tags in regular Parquet files; partitioning by tens of thousands of
+# movie IDs would create a costly small-file layout.
+write_parquet(df_tags,           "tags")
 write_parquet(movie_stats,       "movie_stats")
 write_parquet(user_activity,     "user_activity")
 write_parquet(genre_stats,       "genre_stats")
+write_parquet(yearly_trends,     "yearly_trends")
+write_parquet(summary_stats,     "summary_stats")
 write_parquet(movie_bayesian,    "movie_bayesian")
 write_parquet(genre_year_trends, "genre_year_trends")
 write_parquet(top_tags,          "top_tags")
@@ -800,7 +856,14 @@ TEMPLATE    = "plotly_dark"
 
 @st.cache_resource
 def get_spark():
-    os.environ["JAVA_HOME"] = "/usr/lib/jvm/java-11-openjdk-amd64"
+    if not os.environ.get("JAVA_HOME"):
+        for java_home in (
+            "/usr/lib/jvm/java-17-openjdk-amd64",
+            "/usr/lib/jvm/java-11-openjdk-amd64",
+        ):
+            if os.path.isdir(java_home):
+                os.environ["JAVA_HOME"] = java_home
+                break
     spark = (
         SparkSession.builder
         .appName("MovieDashboard")
@@ -843,24 +906,33 @@ with st.spinner("Loading analytics from Parquet…"):
     df_user     = load("user_activity")
     df_bayesian = load("movie_bayesian")
     df_genre_yr = load("genre_year_trends")
+    df_yearly   = load("yearly_trends")
+    df_summary  = load("summary_stats")
     df_hourly   = load("hourly_activity")
     df_decade   = load("decade_quality")
     df_tags     = load("top_tags")
 
 # ════════════════════════════════════════════════════════════════
 if section == "📊 Overview":
+    summary = df_summary.iloc[0]
     col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Total Ratings",   "~32 Million")
-    col2.metric("Movies Analysed", f"{len(df_movie):,}")
-    col3.metric("Unique Users",    f"{df_user['user_id'].nunique():,}")
-    col4.metric("Global Mean",     f"{df_movie['avg_rating'].mean():.2f} ⭐")
+    col1.metric("Total Ratings", f"{int(summary['total_ratings']):,}")
+    col2.metric("Movies Rated", f"{int(summary['unique_movies']):,}")
+    col3.metric("Unique Users", f"{int(summary['unique_users']):,}")
+    col4.metric("Global Mean", f"{summary['global_mean']:.2f} ⭐")
 
     st.markdown("---")
     st.subheader("📅 Yearly Rating Volume & Average")
     fig = make_subplots(specs=[[{"secondary_y": True}]])
-    fig.add_trace(go.Bar(x=df_genre_yr.groupby("year")["rating_count"].sum().index,
-                         y=df_genre_yr.groupby("year")["rating_count"].sum().values,
+    fig.add_trace(go.Bar(x=df_yearly["year"],
+                         y=df_yearly["total_ratings"],
                          name="Total Ratings", marker_color="#4ECDC4"), secondary_y=False)
+    fig.add_trace(go.Scatter(x=df_yearly["year"],
+                             y=df_yearly["avg_rating"],
+                             name="Average Rating", mode="lines+markers",
+                             line=dict(color="#FF6B6B", width=3)), secondary_y=True)
+    fig.update_yaxes(title_text="Total Ratings", secondary_y=False)
+    fig.update_yaxes(title_text="Average Rating", secondary_y=True)
     st.plotly_chart(fig, use_container_width=True)
 
     st.subheader("⭐ Genre Overview")
@@ -987,7 +1059,9 @@ elif section == "👤 User Insights":
     df_u["segment"] = pd.cut(
         df_u["avg_rating_given"],
         bins=[0, 3.0, 4.0, 5.1],
-        labels=["Harsh (<3)", "Moderate (3–4)", "Generous (≥4)"]
+        labels=["Harsh (<3)", "Moderate (3–4)", "Generous (≥4)"],
+        right=False,
+        include_lowest=True,
     )
     seg = df_u["segment"].value_counts().reset_index()
     seg.columns = ["segment", "count"]
@@ -1021,15 +1095,18 @@ def launch_dashboard():
     import time
     from pyngrok import ngrok
 
+    if not os.environ.get("NGROK_AUTHTOKEN"):
+        raise RuntimeError(
+            "Set NGROK_AUTHTOKEN in the Colab environment before launching the public tunnel."
+        )
+
     os.system("pkill -f streamlit 2>/dev/null || true")
     time.sleep(1)
 
     proc = subprocess.Popen(
         ["streamlit", "run", str(app_path),
          "--server.port=8501",
-         "--server.headless=true",
-         "--server.enableCORS=false",
-         "--server.enableXsrfProtection=false"],
+         "--server.headless=true"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

@@ -32,16 +32,27 @@ Zip your `ml-32m` folder locally:
 - **Windows**: right-click → Send to → Compressed (zipped) folder → `ml-32m.zip`
 - **macOS**: right-click → Compress "ml-32m" → `ml-32m.zip`
 
-The zip is ~820 MB.
+The official archive is roughly 240 MB compressed and about 1 GB extracted.
 
 ### Step 2 — Open in Colab
-Upload `movie_rating_analysis.py` or paste it into a new Colab notebook.
+Open `MovieRating_PySpark.ipynb` in Colab, or upload `movie_rating_analysis (1).py` / paste it into a new Colab notebook.
 Split the file at each `# CELL N` comment into separate notebook cells.
+
+The file is intentionally a cell-by-cell Colab workflow; do not run the entire file as a normal local Python program.
 
 ### Step 3 — Runtime Settings
 **Runtime → Change runtime type**:
 - Runtime type: `Python 3`
 - Hardware accelerator: `None` (Spark does not use GPUs)
+
+Before Cell 10, configure an ngrok auth token without printing it into the notebook:
+
+```python
+import getpass
+import os
+
+os.environ["NGROK_AUTHTOKEN"] = getpass.getpass("ngrok auth token: ")
+```
 
 ### Step 4 — Run cells in order
 
@@ -57,6 +68,16 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 | 8 | Writes Parquet (Snappy, ratings partitioned by year) |
 | 9 | Renders 8 inline Plotly charts inside Colab |
 | 10 | Launches Streamlit + ngrok tunnel → prints public URL |
+
+## Local Validation
+
+The repository includes a standard-library-only verifier. It compiles both Python programs, checks all CSV headers, and validates the official MovieLens MD5 manifest:
+
+```bash
+python validate_project.py
+```
+
+Use `python validate_project.py --quick` to skip hashing the large CSV files.
 
 ---
 
@@ -74,9 +95,9 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 - **Tag Analytics** — top tags by frequency + coverage; most tag-rich films (exclusive to ml-32m)
 - **Genre trends over time** — per-genre rating volume per year, 1995–2023
 - **User segmentation** — Generous / Moderate / Harsh raters by avg rating given
-- ** Hidden Gems** — high-rated films (avg ≥ 4.0) with limited exposure (100–500 ratings)
-- ** Hourly activity** — when users rate most during the day
-- ** Quality by decade** — do older films consistently rate higher?
+- **Hidden Gems** — high-rated films (avg ≥ 4.0) with limited exposure (100–500 ratings)
+- **Hourly activity** — when users rate most during the day
+- **Quality by decade** — do older films consistently rate higher?
 
 ---
 
@@ -102,10 +123,10 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 | Broadcast join threshold | 50 MB | `movies.csv` (~4 MB) auto-broadcasts, avoiding sort-merge joins |
 | Adaptive Query Execution | Enabled | Auto-coalesces partitions and picks join strategies at runtime |
 | Skew join handling | Enabled | `ratings` is heavily skewed toward popular movies |
-| Kryo serialiser | Enabled | ~2x faster than Java default serialiser for large shuffles |
+| Kryo serialiser | Enabled | Reduces serialization overhead on large shuffles |
 | Off-heap memory | 2 GB | Offloads aggregation buffers from JVM heap, reducing GC pressure |
 | Partition by year | ratings | Time-range queries skip irrelevant year partitions entirely |
-| Partition by movie_id | tags | Per-movie tag lookups avoid full table scans |
+| Regular Parquet layout | tags | Avoids tens of thousands of small movie-ID partitions |
 | Schema inference disabled | All tables | Avoids an extra full scan just to detect column types |
 | DataFrame caching | All cleaned frames | Prevents recomputation when a frame feeds multiple aggregations |
 
@@ -123,10 +144,12 @@ Split the file at each `# CELL N` comment into separate notebook cells.
 └── parquet/               ← Snappy compressed
     ├── ratings/           ← partitioned by year=XXXX/
     ├── movies/
-    ├── tags/              ← partitioned by movie_id
+    ├── tags/
     ├── movie_stats/
     ├── user_activity/
     ├── genre_stats/
+    ├── yearly_trends/
+    ├── summary_stats/
     ├── movie_bayesian/
     ├── genre_year_trends/
     ├── top_tags/
